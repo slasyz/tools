@@ -30,6 +30,12 @@ built-in defaults. Config writers accept one file path and add one rule without 
 reads. The runtime wrapper does not spawn processes or prompt users: the host
 handles its own shell, UI, timeouts, aborts, and process cleanup.
 
+Optional session `socketPaths` merge with configured `network.allowUnixSockets`
+without granting filesystem reads/writes or enabling `allowAllUnixSockets`.
+The runtime enforces per-path Unix socket rules only on macOS; Linux ignores
+`allowUnixSockets`. Hosts must reject per-path socket requests on Linux rather
+than report ineffective grants or allow all sockets.
+
 Set top-level `"allowGitCommonDir": true` (default `false`) so commits work in
 linked git worktrees. `loadConfig(cwd)` then finds the repository's shared git
 dir (the main worktree's `.git`) and adds it to `allowRead` or `allowWrite`

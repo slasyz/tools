@@ -13,9 +13,12 @@ export interface SessionAllowances {
   domains: string[];
   readPaths: string[];
   writePaths: string[];
+  socketPaths?: string[];
 }
 
-export interface EffectiveAllowances extends SessionAllowances {}
+export interface EffectiveAllowances extends SessionAllowances {
+  socketPaths: string[];
+}
 
 function unique(values: string[]): string[] {
   return [...new Set(values)];
@@ -31,6 +34,10 @@ export function resolveAllowances(
   ]);
   return {
     domains: unique([...(config.network?.allowedDomains ?? []), ...(allowances?.domains ?? [])]),
+    socketPaths: unique([
+      ...(config.network?.allowUnixSockets ?? []),
+      ...(allowances?.socketPaths ?? []),
+    ]),
     readPaths: unique([
       ...(config.filesystem?.allowRead ?? []),
       ...(allowances?.readPaths ?? []),
@@ -56,6 +63,7 @@ export function buildRuntimeConfig(
       ...config.network,
       allowedDomains: effective.domains,
       deniedDomains: config.network?.deniedDomains ?? [],
+      allowUnixSockets: effective.socketPaths,
     },
     filesystem: {
       ...config.filesystem,

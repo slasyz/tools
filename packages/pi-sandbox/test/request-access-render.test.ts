@@ -67,6 +67,14 @@ test("call highlights the title and paths but mutes access labels", () => {
   expect(text).toContain("<accent><bold>../config</bold></accent> <muted>(read)</muted>");
 });
 
+test("socket access renders in calls and expanded results", () => {
+  const requests = [{ path: "/service.sock", target: "/real.sock", access: "socket" }];
+  expect(call({ requests }).join("\n")).toContain("└ /service.sock → /real.sock (socket)");
+  expect(renderResult({ ...result, details: { requests } }, { expanded: true })).toContain(
+    "└ /service.sock → /real.sock (socket)",
+  );
+});
+
 test.each([
   undefined,
   {},

@@ -36,6 +36,28 @@ test("buildRuntimeConfig rejects wildcard allowlists from saved config and sessi
   );
 });
 
+test("socket allowances merge into allowUnixSockets without granting filesystem access", () => {
+  const config = mergeConfig(DEFAULT_CONFIG, {
+    network: { allowUnixSockets: ["/configured.sock"] },
+    filesystem: { allowRead: [], allowWrite: [] },
+  });
+  const before = structuredClone(config);
+  const allowances = {
+    domains: [],
+    readPaths: [],
+    writePaths: [],
+    socketPaths: ["/configured.sock", "/session.sock", "/session.sock"],
+  };
+  const runtime = buildRuntimeConfig(config, allowances);
+  assert.deepEqual(runtime.network.allowUnixSockets, ["/configured.sock", "/session.sock"]);
+  assert.notEqual(runtime.network.allowAllUnixSockets, true);
+  assert.deepEqual(runtime.filesystem.allowRead, []);
+  assert.deepEqual(runtime.filesystem.allowWrite, []);
+  assert.deepEqual(config, before);
+  assert.deepEqual(allowances.socketPaths, ["/configured.sock", "/session.sock", "/session.sock"]);
+  assert.deepEqual(buildRuntimeConfig(config).network.allowUnixSockets, ["/configured.sock"]);
+});
+
 test("initializeSandbox rejects a legacy wildcard allowlist before runtime initialization", async () => {
   const config = mergeConfig(DEFAULT_CONFIG, { network: { allowedDomains: ["*"] } });
   await assert.rejects(initializeSandbox(config), /Invalid domain pattern/);

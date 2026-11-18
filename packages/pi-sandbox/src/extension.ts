@@ -64,7 +64,12 @@ export default function (pi: ExtensionAPI) {
   let sandboxEnabled = false;
   let sandboxInitialized = false;
   let sessionContext: ExtensionContext | undefined;
-  const allowances: SessionAllowances = { domains: [], readPaths: [], writePaths: [] };
+  const allowances: SessionAllowances = {
+    domains: [],
+    readPaths: [],
+    writePaths: [],
+    socketPaths: [],
+  };
 
   const effectiveAllowances = () => resolveAllowances(loadConfig(), allowances);
   const effectiveDomains = () => effectiveAllowances().domains;

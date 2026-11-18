@@ -8,7 +8,7 @@ import { matchesPattern } from "./policy.ts";
 
 export interface AccessRequest {
   path: string;
-  access: "read" | "write";
+  access: "read" | "write" | "socket";
 }
 
 export interface AccessRequestInput {
@@ -26,16 +26,17 @@ export const ACCESS_REQUEST_SCHEMA = {
       type: "array",
       minItems: 1,
       maxItems: 32,
-      description: "File or directory access requests to approve together (up to 32).",
+      description:
+        "File, directory, or Unix socket access requests to approve together (up to 32).",
       items: {
         type: "object",
         properties: {
           path: {
             type: "string",
             minLength: 1,
-            description: "File or directory path, not a glob.",
+            description: "File, directory, or Unix socket path, not a glob.",
           },
-          access: { type: "string", enum: ["read", "write"] },
+          access: { type: "string", enum: ["read", "write", "socket"] },
         },
         required: ["path", "access"],
         additionalProperties: false,
@@ -47,8 +48,8 @@ export const ACCESS_REQUEST_SCHEMA = {
 };
 
 export const ACCESS_REQUEST_DESCRIPTION = [
-  "Request session-only read or write access to one or more files or directories. Prompts the user once to allow or deny the entire batch; do not ask for approval separately in chat. Never saves permanent rules.",
-  "Use sandbox_request_access when an operation is blocked by sandbox filesystem restrictions, or you know it needs access outside current allowances. Prefer it to unsandboxed execution for grantable filesystem access. Request the narrowest paths and access types needed. Relative paths use the session working directory. Paths must be literal, not globs. Directory grants include descendants; write access also permits reads.",
+  "Request session-only read or write access to files or directories, or socket access to Unix socket paths on macOS. Prompts the user once to allow or deny the entire batch; do not ask for approval separately in chat. Never saves permanent rules.",
+  "Use sandbox_request_access when an operation is blocked by sandbox filesystem or Unix socket restrictions, or you know it needs access outside current allowances. Prefer it to unsandboxed execution for grantable access. Request the narrowest paths and access types needed. Relative paths use the session working directory. Paths must be literal, not globs. Directory grants include descendants; write access also permits reads. Socket grants add the resolved path to network.allowUnixSockets without granting file reads or writes. They allow Unix socket bind/connect operations and may expose the service's full capabilities. Per-path socket grants are unsupported on Linux; they never enable allowAllUnixSockets.",
   "Symlink requests show the requested path and resolved target. Approval covers access through the requested path and directly to that target. Hard write-deny rules cannot be overridden. Missing UI, denial, cancellation, or timeout grants nothing.",
   "Approval does not perform or retry the original operation. Before retrying, check for partial changes and whether repeating it is safe. If denied, do not retry or seek another way around the restriction.",
 ].join("\n\n");
@@ -96,12 +97,14 @@ export function resolveAccessRequests(input: unknown, cwd: string): ResolvedAcce
   for (const request of requests) {
     if (
       !request ||
-      (request.access !== "read" && request.access !== "write") ||
+      (request.access !== "read" && request.access !== "write" && request.access !== "socket") ||
       typeof request.path !== "string" ||
       !request.path.trim() ||
       UNSAFE_PATH_CHARS.test(request.path)
     ) {
-      throw new Error("Sandbox: each request needs a literal path and read or write access");
+      throw new Error(
+        "Sandbox: each request needs a literal path and read, write, or socket access",
+      );
     }
     const path = absolutePath(request.path, cwd);
     const target = resolveTarget(path);
@@ -157,7 +160,12 @@ export function addSessionAccessRequests(
   requests: ResolvedAccessRequest[],
 ): void {
   for (const request of requests) {
-    const list = request.access === "read" ? allowances.readPaths : allowances.writePaths;
+    const list =
+      request.access === "socket"
+        ? (allowances.socketPaths ??= [])
+        : request.access === "read"
+          ? allowances.readPaths
+          : allowances.writePaths;
     // Canonical checks grant access via the alias as well. Storing the alias
     // itself would silently authorize new targets if the symlink changed.
     if (!list.includes(request.target)) list.push(request.target);
@@ -172,7 +180,9 @@ export function formatAccessRequestTitle(
 ): string {
   const access = requests.every((request) => request.access === requests[0].access)
     ? styleAccess(requests[0].access)
-    : "filesystem";
+    : requests.some((request) => request.access === "socket")
+      ? "sandbox"
+      : "filesystem";
   return `Allow ${access} access for this session?`;
 }
 
@@ -181,9 +191,11 @@ export function formatAccessRequestMessage(
   stylePath = plain,
   styleAccess = plain,
 ): string {
+  const accessWidth = Math.max(5, ...requests.map((request) => request.access.length));
   return requests
     .map((request) => {
-      const access = requests.length > 1 ? `${styleAccess(request.access.padEnd(5))} ` : "";
+      const access =
+        requests.length > 1 ? `${styleAccess(request.access.padEnd(accessWidth))} ` : "";
       const path = stylePath(request.path);
       const target = request.path === request.target ? "" : ` → ${stylePath(request.target)}`;
       return `  ${access}${path}${target}`;

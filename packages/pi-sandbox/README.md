@@ -98,13 +98,14 @@ for the direct Pi read tool: a read grant adds the path to `allowRead`.
 
 ### Request access from the agent
 
-The `sandbox_request_access` tool asks for one or more file/directory grants:
+The `sandbox_request_access` tool asks for file/directory or Unix socket grants:
 
 ```json
 {
   "requests": [
     { "path": "../shared/config", "access": "read" },
-    { "path": "../output", "access": "write" }
+    { "path": "../output", "access": "write" },
+    { "path": "~/.service/api.sock", "access": "socket" }
   ]
 }
 ```
@@ -122,6 +123,15 @@ or restored after reload/restart. Directory grants include descendants, and
 write grants also permit reads. Relative paths use the session working directory;
 `~` expands to the home directory. Paths must be literal, not glob rules.
 
+`socket` grants are **macOS only**. They add the resolved path to the session's
+`network.allowUnixSockets`, allowing Unix socket bind/connect operations at that
+path (and descendants under the runtime's path rule). They do not grant file
+reads or writes and never enable `allowAllUnixSockets`. Access may expose the
+socket service's full capabilities; request the socket path, not its parent
+directory. Linux rejects any batch containing `socket` before prompting because
+the runtime cannot enforce per-path Unix socket grants there. `/sandbox` lists
+approved session socket paths.
+
 The prompt shows symlinks as `requested path → resolved target`, including links
 in parent directories. Approval permits access through the alias and directly
 to the approved target. Grants store resolved targets, not dynamic symlink rules.
@@ -133,7 +143,8 @@ text. Missing UI, cancellation, timeout, or denial grants
 nothing. Requests too large to display in full are rejected, not truncated.
 
 The agent should request the narrowest access needed without asking separately
-in chat, and prefer this tool to unsandboxed execution for filesystem access.
+in chat, and prefer this tool to unsandboxed execution for filesystem or Unix
+socket access.
 This tool does not run or retry an operation. Before retrying a failed operation,
 check for partial changes; do not bypass a denied request with another tool.
 

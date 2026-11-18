@@ -44,6 +44,7 @@ beforeEach(() => {
 const dirs: string[] = [];
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 type Handler = (event: any, ctx: ExtensionContext) => Promise<any>;
@@ -109,6 +110,7 @@ test("one RPC prompt grants a mixed batch only for the current runtime", async (
     domains: [],
     readPaths: [join(f.cwd, "input")],
     writePaths: [join(f.cwd, "output")],
+    socketPaths: [],
   });
   expect(mocks.save).not.toHaveBeenCalled();
   f.select.mockClear();
@@ -132,6 +134,75 @@ test("RPC batch prompt shortens home aliases and targets without changing them",
   expect(await promptSessionAccess(f.pi, f.ctx, requests)).toBe(true);
   expect(f.select.mock.calls[0]?.[0]).toContain("~/alias → ~/target");
   expect(requests).toEqual(before);
+});
+
+test("socket approval refreshes only session socket paths and reports the grant", async () => {
+  vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
+  const f = await fixture();
+  await f.execute([{ path: "service.sock", access: "socket" }]);
+  expect(f.select.mock.calls[0][0]).toBe(
+    `🔌 Allow socket access for this session?\n\n  ${f.cwd}/service.sock`,
+  );
+  expect(mocks.refresh).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+    domains: [],
+    readPaths: [],
+    writePaths: [],
+    socketPaths: [join(f.cwd, "service.sock")],
+  });
+  expect(mocks.save).not.toHaveBeenCalled();
+  await f.commands.get("sandbox")!.handler("", f.ctx);
+  expect(f.notify.mock.calls.at(-1)?.[0]).toContain(`Session sockets: ${f.cwd}/service.sock`);
+  const next = await fixture();
+  await next.commands.get("sandbox")!.handler("", next.ctx);
+  expect(next.notify.mock.calls.at(-1)?.[0]).not.toContain("Session sockets:");
+});
+
+test("mixed socket batches use a sandbox title and align access labels", async () => {
+  vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
+  const f = await fixture();
+  await f.execute([
+    { path: "input", access: "read" },
+    { path: "output", access: "write" },
+    { path: "service.sock", access: "socket" },
+  ]);
+  expect(f.select.mock.calls[0][0]).toBe(
+    `🔒 Allow sandbox access for this session?\n\n  read   ${f.cwd}/input\n  write  ${f.cwd}/output\n  socket ${f.cwd}/service.sock`,
+  );
+});
+
+test("Linux rejects the whole socket batch before prompting or granting", async () => {
+  vi.spyOn(process, "platform", "get").mockReturnValue("linux");
+  const f = await fixture();
+  await expect(
+    f.execute([
+      { path: "input", access: "read" },
+      { path: "service.sock", access: "socket" },
+    ]),
+  ).rejects.toThrow("supported only on macOS");
+  expect(f.select).not.toHaveBeenCalled();
+  expect(mocks.refresh).not.toHaveBeenCalled();
+});
+
+test.each(["❌ Deny", undefined])("socket denial (%s) grants nothing", async (choice) => {
+  vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
+  const f = await fixture();
+  f.select.mockResolvedValue(choice as string);
+  await expect(f.execute([{ path: "service.sock", access: "socket" }])).rejects.toThrow("denied");
+  expect(mocks.refresh).not.toHaveBeenCalled();
+});
+
+test("socket cancellation during refresh rolls back the runtime grant", async () => {
+  vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
+  const f = await fixture();
+  const controller = new AbortController();
+  mocks.refresh.mockImplementationOnce(async () => controller.abort());
+  await expect(
+    f.execute([{ path: "service.sock", access: "socket" }], controller.signal),
+  ).rejects.toThrow("cancelled");
+  expect(mocks.refresh).toHaveBeenCalledTimes(2);
+  expect(mocks.refresh.mock.calls[1][1].socketPaths).toEqual([]);
+  await f.commands.get("sandbox")!.handler("", f.ctx);
+  expect(f.notify.mock.calls.at(-1)?.[0]).not.toContain("Session sockets:");
 });
 
 test.each(["❌ Deny", undefined, "🔓 Allow for all projects"])(
@@ -235,7 +306,12 @@ test("cancellation during runtime refresh rolls back session access", async () =
     "cancelled",
   );
   expect(mocks.refresh).toHaveBeenCalledTimes(2);
-  expect(mocks.refresh.mock.calls[1][1]).toEqual({ domains: [], readPaths: [], writePaths: [] });
+  expect(mocks.refresh.mock.calls[1][1]).toEqual({
+    domains: [],
+    readPaths: [],
+    writePaths: [],
+    socketPaths: [],
+  });
   await f.commands.get("sandbox")!.handler("", f.ctx);
   expect(f.notify.mock.calls.at(-1)?.[0]).not.toContain("Session write:");
 });

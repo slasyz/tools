@@ -7,6 +7,7 @@ import { afterEach, expect, test } from "vitest";
 
 import {
   addSessionAccessRequests,
+  ACCESS_REQUEST_SCHEMA,
   assertAccessRequestsUnchanged,
   assertAccessRequestsWritable,
   formatAccessRequestMessage,
@@ -64,6 +65,52 @@ test("tidy prompts show arrows only for symlinks and list each batch access", ()
   expect(formatAccessRequestMessage(batch)).toBe(
     "  read  /project/config → /shared/config\n  write /output",
   );
+});
+
+test("socket requests resolve aliases, deduplicate, and grant only socket access", () => {
+  const cwd = fixture();
+  mkdirSync(join(cwd, "real"));
+  symlinkSync("real", join(cwd, "alias"));
+  const requests = resolveAccessRequests(
+    {
+      requests: [
+        { path: "alias/service.sock", access: "socket" },
+        { path: "./alias/service.sock", access: "socket" },
+      ],
+    },
+    cwd,
+  );
+  expect(ACCESS_REQUEST_SCHEMA.properties.requests.items.properties.access.enum).toContain(
+    "socket",
+  );
+  expect(requests).toEqual([
+    {
+      path: join(cwd, "alias/service.sock"),
+      target: join(cwd, "real/service.sock"),
+      access: "socket",
+    },
+  ]);
+  expect(() => assertAccessRequestsWritable(requests, [cwd], cwd)).not.toThrow();
+  const allowances: SessionAllowances = { domains: [], readPaths: [], writePaths: [] };
+  addSessionAccessRequests(allowances, requests);
+  addSessionAccessRequests(allowances, requests);
+  expect(allowances).toEqual({
+    domains: [],
+    readPaths: [],
+    writePaths: [],
+    socketPaths: [join(cwd, "real/service.sock")],
+  });
+  expect(formatAccessRequestTitle(requests)).toBe("Allow socket access for this session?");
+  const mixed = [...requests, { path: "/input", target: "/input", access: "read" as const }];
+  expect(formatAccessRequestTitle(mixed)).toBe("Allow sandbox access for this session?");
+  expect(formatAccessRequestMessage(mixed)).toBe(
+    `  socket ${cwd}/alias/service.sock → ${cwd}/real/service.sock\n  read   /input`,
+  );
+  assertAccessRequestsUnchanged(requests);
+  unlinkSync(join(cwd, "alias"));
+  symlinkSync("elsewhere", join(cwd, "alias"));
+  expect(() => assertAccessRequestsUnchanged(requests)).toThrow("target changed");
+  expect(allowances.socketPaths).toEqual([join(cwd, "real/service.sock")]);
 });
 
 test("resolves chained, parent, and dangling symlinks", () => {
@@ -155,6 +202,8 @@ test.each([
   { requests: [{ path: "~/.ss?", access: "read" }] },
   { requests: [{ path: "[.]env-dir", access: "write" }] },
   { requests: [{ path: "dir]", access: "read" }] },
+  { requests: [{ path: "*.sock", access: "socket" }] },
+  { requests: [{ path: "a\nb.sock", access: "socket" }] },
 ])("invalid input fails closed: %j", (input) => {
   expect(() => resolveAccessRequests(input, fixture())).toThrow();
 });

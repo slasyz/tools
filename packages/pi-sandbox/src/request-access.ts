@@ -32,7 +32,10 @@ function renderAccessRows(requests: unknown, theme: Theme, cwd: string): string[
   if (!Array.isArray(requests)) return [];
   return requests.flatMap((request: Partial<ResolvedAccessRequest> | null) => {
     if (!request || typeof request.path !== "string") return [];
-    const access = request.access === "read" || request.access === "write" ? request.access : "…";
+    const access =
+      request.access === "read" || request.access === "write" || request.access === "socket"
+        ? request.access
+        : "…";
     const path = theme.fg("accent", theme.bold(displayPath(request.path, cwd)));
     const target =
       typeof request.target === "string" && request.target !== request.path
@@ -51,7 +54,9 @@ export async function promptSessionAccess(
   if (!ctx.hasUI || signal?.aborted) return false;
   const access = requests.every((request) => request.access === requests[0]?.access)
     ? requests[0]!.access
-    : "filesystem";
+    : requests.some((request) => request.access === "socket")
+      ? "sandbox"
+      : "filesystem";
   requestAttention(pi);
   if (ctx.mode === "rpc") {
     const choice = await ctx.ui.select(
@@ -124,9 +129,10 @@ export default function registerAccessRequest(
     name: "sandbox_request_access",
     label: "Request sandbox access",
     description: ACCESS_REQUEST_DESCRIPTION,
-    promptSnippet: "Request session-only filesystem access through a user approval prompt",
+    promptSnippet:
+      "Request session-only filesystem or Unix socket access through a user approval prompt",
     promptGuidelines: [
-      "Use sandbox_request_access for blocked or known-to-be-restricted filesystem access; request the narrowest paths and access types, without asking in chat first.",
+      "Use sandbox_request_access for blocked or known-to-be-restricted filesystem or Unix socket access; request the narrowest paths and access types, without asking in chat first.",
       "sandbox_request_access does not retry the original operation. Check for partial changes before retrying; if access is denied, do not seek another way around the restriction.",
     ],
     parameters: ACCESS_REQUEST_SCHEMA,
@@ -140,6 +146,12 @@ export default function registerAccessRequest(
       };
       check();
       const requests = resolveAccessRequests(input, ctx.cwd);
+      if (
+        process.platform !== "darwin" &&
+        requests.some((request) => request.access === "socket")
+      ) {
+        throw new Error("Sandbox: per-path Unix socket access is supported only on macOS");
+      }
       assertAccessRequestsWritable(requests, policy.denyWrite(), ctx.cwd);
       if (!(await promptSessionAccess(pi, ctx, requests, activeSignal))) {
         throw new Error("Sandbox access denied: no approval received; no access granted");

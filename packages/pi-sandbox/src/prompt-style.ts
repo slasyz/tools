@@ -23,13 +23,15 @@ export const GLOBAL_ALLOW_LABEL = "🔓 Allow for all projects";
 /** RPC has no inline rule editor, so editing is a separate choice. */
 export const editRuleLabel = (label: string): string => `${label} (edit rule)`;
 
-export type AccessKind = "read" | "write" | "network" | "filesystem";
+export type AccessKind = "read" | "write" | "socket" | "network" | "filesystem" | "sandbox";
 
 const ACCESS_EMOJI: Record<AccessKind, string> = {
   read: "📖",
   write: "📝",
+  socket: "🔌",
   network: "🌐",
   filesystem: "📁",
+  sandbox: "🔒",
 };
 
 type Style = (value: string) => string;

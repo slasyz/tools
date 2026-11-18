@@ -345,6 +345,9 @@ export function formatSandboxConfiguration(
     `  Allowed domains: ${config.network?.allowedDomains?.join(", ") || "(none)"}`,
     `  Denied domains:  ${config.network?.deniedDomains?.join(", ") || "(none)"}`,
     ...(allowances.domains.length ? [`  Session allowed: ${allowances.domains.join(", ")}`] : []),
+    ...(allowances.socketPaths?.length
+      ? [`  Session sockets: ${allowances.socketPaths.map((path) => displayPath(path)).join(", ")}`]
+      : []),
     "",
     "Filesystem (bash + read/write/edit/apply_patch tools):",
     `  Deny Read:   ${config.filesystem?.denyRead?.map((path) => displayPath(path)).join(", ") || "(none)"}`,
