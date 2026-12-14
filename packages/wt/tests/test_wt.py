@@ -238,7 +238,8 @@ def test_add_remote_only_branch(env: Env) -> None:
 def test_ls_and_dir(env: Env, repo: Path) -> None:
     assert env.wt("ls", cwd=repo).stdout == ""
     path = add(env, repo, "-b", "feat")
-    env.git("worktree", "add", "-q", str(env.tmp / "unmanaged"), "-b", "other", cwd=repo)
+    unmanaged = env.tmp / "unmanaged"
+    env.git("worktree", "add", "-q", str(unmanaged), "-b", "other", cwd=repo)
 
     lines = env.wt("ls", cwd=repo).stdout.splitlines()
     assert len(lines) == 1
@@ -246,6 +247,9 @@ def test_ls_and_dir(env: Env, repo: Path) -> None:
 
     assert env.wt("__names", cwd=repo).stdout.split() == [path.name]
     assert env.wt("dir", path.name, cwd=repo).stdout.strip() == str(path)
+    assert env.wt("dir", "feat", cwd=repo).stdout.strip() == str(path)
+    assert env.wt("dir", "other", cwd=repo).stdout.strip() == str(unmanaged)
+    assert env.wt("dir", "main", cwd=repo).stdout.strip() == str(repo)
 
     result = env.wt("dir", "unknown", cwd=repo, ok=False)
     assert result.returncode == 1
@@ -467,8 +471,35 @@ def test_dir_without_name_prints_main_worktree(env: Env, repo: Path) -> None:
     assert env.wt("dir", cwd=repo).stdout.strip() == str(repo)
 
 
+def test_dir_prefers_worktree_name_over_branch(env: Env, repo: Path) -> None:
+    path = add(env, repo, "-b", "feat")
+    add(env, repo, "-b", path.name)
+    assert env.wt("dir", path.name, cwd=repo).stdout.strip() == str(path)
+
+
+def test_dir_by_branch_requires_worktree_directory(env: Env, repo: Path) -> None:
+    path = add(env, repo, "-b", "feat")
+    shutil.rmtree(path)
+    result = env.wt("dir", "feat", cwd=repo, ok=False)
+    assert result.returncode == 1
+    assert "or on branch 'feat'" in result.stderr
+    assert "feat" not in env.wt("__targets", cwd=repo).stdout.splitlines()
+
+
+def test_dir_rejects_ambiguous_branch(env: Env, repo: Path) -> None:
+    path = add(env, repo, "-b", "feat")
+    other = env.tmp / "other"
+    env.git("worktree", "add", "-q", "--force", str(other), "feat", cwd=repo)
+    result = env.wt("dir", "feat", cwd=repo, ok=False)
+    assert result.returncode == 1
+    assert "multiple worktrees" in result.stderr
+    assert str(path) in result.stderr
+    assert str(other) in result.stderr
+
+
 def test_remove_by_name(env: Env, repo: Path) -> None:
     path = add(env, repo, "-b", "feat")
+    assert env.wt("remove", "feat", cwd=repo, ok=False).returncode == 1
     env.wt("remove", path.name, cwd=repo)
     assert not path.exists()
     assert env.wt("ls", cwd=repo).stdout == ""
@@ -691,7 +722,8 @@ def test_bash_completion(env: Env, repo: Path) -> None:
     assert complete("wt", "add", "-b", "") == []
     assert "--base" in complete("wt", "add", "-")
     assert complete("wt", "remove", "") == [path.name]
-    assert complete("wt", "dir", "") == [path.name]
+    for command in ("dir", "cd"):
+        assert set(complete("wt", command, "")) == {path.name, "feat", "main"}
     assert {"--delete-branch", "--merged"} <= set(complete("wt", "remove", "--"))
     assert complete("wt", "init", "") == ["zsh", "bash", "fish"]
     assert complete("wt", "add", "fe") == ["feat"]
@@ -731,32 +763,35 @@ def test_fish_completion(env: Env, repo: Path) -> None:
     assert "--base" in complete("wt add --")
     assert "main" in complete("wt add -b x --base ")
     assert complete("wt remove ") == [path.name]
-    assert complete("wt cd ") == [path.name]
+    for command in ("dir", "cd"):
+        assert set(complete(f"wt {command} ")) == {path.name, "feat", "main"}
     assert {"--delete-branch", "--merged"} <= set(complete("wt remove --"))
     assert set(complete("wt init ")) == {"zsh", "bash", "fish"}
 
 
-# Each program adds a worktree, goes to the main worktree, goes back, then
+# Each program adds a worktree, goes to the main worktree, goes back by branch, then
 # removes the worktree it is in. It prints the directory after each step.
 SHELL_FUNCTION_PROGRAMS = {
     "bash": [
         "bash",
         "-c",
-        '. "$0"; wt add -b feat && pwd && wt cd && pwd && cd "$OLDPWD"'
+        '. "$0"; wt add -b feature/login && pwd && wt cd && pwd && wt cd feature/login && pwd'
         " && wt remove 2>/dev/null && pwd",
     ],
     "zsh": [
         "zsh",
         "-f",
         "-c",
-        '. "$0" 2>/dev/null; wt add -b feat && pwd && wt cd && pwd && cd "$OLDPWD"'
+        '. "$0" 2>/dev/null; wt add -b feature/login && pwd && wt cd && pwd'
+        " && wt cd feature/login && pwd"
         " && wt remove 2>/dev/null && pwd",
     ],
     "fish": [
         "fish",
         "--no-config",
         "-c",
-        "source $argv[1]; wt add -b feat; and pwd; and wt cd; and pwd; and cd -;"
+        "source $argv[1]; wt add -b feature/login; and pwd; and wt cd; and pwd;"
+        " and wt cd feature/login; and pwd;"
         " and wt remove 2>/dev/null; and pwd",
     ],
 }
@@ -778,11 +813,11 @@ def test_shell_function_changes_directory(env: Env, repo: Path, shell: str) -> N
     )
     assert result.returncode == 0, result.stderr
     out = result.stdout.splitlines()
-    assert f"  {env.root / 'myproj-feat'}\n" in result.stderr
+    path = env.root / "myproj-feature-login"
+    assert f"  {path}\n" in result.stderr
     main = os.path.realpath(repo)
-    assert len(out) == 3, out
-    assert os.path.realpath(Path(out[0]).parent) == os.path.realpath(env.root)
-    assert [os.path.realpath(line) for line in out[1:]] == [main, main]
+    worktree = os.path.realpath(path)
+    assert [os.path.realpath(line) for line in out] == [worktree, main, worktree, main]
 
 
 class FakeTerminal(io.StringIO):

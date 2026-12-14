@@ -9,13 +9,13 @@ export const MODELS = [
   "opencode-go/qwen3.8-flash",
   "opencode/gemini-3.8-flash",
   "openrouter/google/gemini-3.8-flash",
-  "openrouter/inception/mercury-2",
+  "openrouter/inception/mercury-3",
   "opencode-go/kimi-k2.7-code",
   "opencode-go/hy3",
   "openai-codex/gpt-6-luna",
   "openai-codex/gpt-6.1-sol",
   "openai-codex/gpt-6.1-terra",
-  "opencode-go/minimax-m3",
+  "opencode-go/minimax-m3.1-flash",
   "openrouter/anthropic/claude-haiku-4.5",
   "openrouter/openai/gpt-oss-120b",
 ] as const;
@@ -27,7 +27,7 @@ export const BENCHMARK_MODELS = [
   "opencode-go/qwen3.8-flash",
   "opencode-go/deepseek-v4.1-flash",
   "opencode-go/glm-5.3-flash",
-  "opencode-go/minimax-m3",
+  "opencode-go/minimax-m3.1-flash",
   "opencode/gemini-3.8-flash",
 ] as const satisfies readonly (typeof MODELS)[number][];
 

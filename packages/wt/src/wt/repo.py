@@ -230,10 +230,23 @@ def managed_worktrees(worktrees: list[Worktree]) -> list[Worktree]:
     return [w for w in worktrees if same_path(os.path.dirname(w.path), root)]
 
 
-def find_managed(name: str) -> Worktree:
-    for worktree in managed_worktrees(list_worktrees()):
+def branch_worktrees(worktrees: list[Worktree]) -> list[Worktree]:
+    """Return worktrees that have a branch and a directory to switch to."""
+    return [w for w in worktrees if w.branch and os.path.isdir(w.path)]
+
+
+def find_worktree(worktrees: list[Worktree], name: str, *, allow_branch: bool = False) -> Worktree:
+    for worktree in managed_worktrees(worktrees):
         if worktree.name == name:
             return worktree
+    if allow_branch:
+        matches = [w for w in branch_worktrees(worktrees) if w.branch == name]
+        if len(matches) == 1:
+            return matches[0]
+        if matches:
+            paths = ", ".join(w.path for w in matches)
+            raise WtError(f"branch '{name}' is checked out in multiple worktrees: {paths}")
+        raise WtError(f"no worktree named '{name}' or on branch '{name}' (see `wt ls`)")
     raise WtError(f"no worktree named '{name}' in this project (see `wt ls`)")
 
 

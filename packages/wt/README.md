@@ -26,9 +26,9 @@ wt prune                         # clean records of deleted worktrees, list left
 
 # Find and switch
 wt ls                            # list this project's worktrees
-wt dir <name>                    # print worktree path
+wt dir <name|branch>             # print worktree path by name or checked-out branch
 wt dir                           # print main worktree path
-wt cd <name>                     # go to worktree (needs shell integration)
+wt cd <name|branch>              # go to worktree by name or branch (needs shell integration)
 wt cd                            # go to main worktree (needs shell integration)
 
 # Shell setup
@@ -73,7 +73,11 @@ Values are never split or truncated, so a value wider than the terminal may
 overflow. Piped output stays unwrapped.
 Paths under your home directory start with `~`; `wt dir` still prints the full path.
 
-Without shell integration, use `cd "$(wt add -b feature/login)"` or `cd "$(wt dir <name>)"` (`cd "$(wt dir)"` for the main worktree).
+`wt cd feature/login` works if that branch is already checked out in one of
+this repository's worktrees. If the argument also matches a worktree name,
+the worktree name wins. The same lookup applies to `wt dir`.
+
+Without shell integration, use `cd "$(wt add -b feature/login)"` or `cd "$(wt dir feature/login)"` (`cd "$(wt dir)"` for the main worktree).
 
 
 ## Install

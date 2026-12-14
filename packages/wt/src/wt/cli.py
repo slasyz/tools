@@ -11,8 +11,9 @@ from wt.repo import (
     Worktree,
     WtError,
     branch_merge_status,
+    branch_worktrees,
     default_branch,
-    find_managed,
+    find_worktree,
     git,
     git_visible,
     list_worktrees,
@@ -68,13 +69,13 @@ Find and switch:
       Paths under your home directory use ~. Stale entries (directory gone)
       are marked [prunable].
 
-  dir [<name>]
-      Print the path of worktree <name>. Without <name>, print the path of
-      the main worktree.
+  dir [<name|branch>]
+      Print a worktree's path. An exact worktree name takes priority over a
+      branch name. With no argument, print the main worktree's path.
 
-  cd [<name>]
-      Change to worktree <name>. Without <name>, change to the main
-      worktree. Needs shell integration (see init).
+  cd [<name|branch>]
+      Change to a worktree using the same lookup as dir. With no argument,
+      change to the main worktree. Needs shell integration (see init).
 
 Shell setup:
   init <zsh|bash|fish>
@@ -135,6 +136,7 @@ def build_parser() -> Parser:
 
     # Hidden commands used by completion and shell integration.
     add_command("__names", cmd_names)
+    add_command("__targets", cmd_targets)
     add_command("__branches", cmd_branches)
     add_command("__refs", cmd_refs)
     return parser
@@ -188,7 +190,9 @@ def cmd_ls(args: argparse.Namespace) -> None:
 
 
 def cmd_dir(args: argparse.Namespace) -> None:
-    print(find_managed(args.name).path if args.name else list_worktrees()[0].path)
+    worktrees = list_worktrees()
+    target = find_worktree(worktrees, args.name, allow_branch=True) if args.name else worktrees[0]
+    print(target.path)
 
 
 def cmd_cd(args: argparse.Namespace) -> None:
@@ -196,7 +200,7 @@ def cmd_cd(args: argparse.Namespace) -> None:
         "`wt cd` needs shell integration; add this to your shell rc:\n"
         '  eval "$(wt init zsh)"   # zsh; use bash for bash\n'
         "  wt init fish | source   # fish\n"
-        'Without it, use: cd "$(wt dir [<name>])"'
+        'Without it, use: cd "$(wt dir [<name|branch>])"'
     )
 
 
@@ -238,7 +242,9 @@ def cmd_remove(args: argparse.Namespace) -> None:
 
     worktrees = list_worktrees()
     main = worktrees[0].path
-    target = find_managed(args.name) if args.name else current_managed_worktree(worktrees)
+    target = (
+        find_worktree(worktrees, args.name) if args.name else current_managed_worktree(worktrees)
+    )
     remove_worktree(target, main, args.force)
     if args.delete_branch:
         if target.branch is None:
@@ -337,6 +343,14 @@ def cmd_completion(args: argparse.Namespace) -> None:
 def cmd_names(args: argparse.Namespace) -> None:
     for worktree in managed_worktrees(list_worktrees()):
         print(worktree.name)
+
+
+def cmd_targets(args: argparse.Namespace) -> None:
+    worktrees = list_worktrees()
+    names = {w.name for w in managed_worktrees(worktrees)}
+    branches = {w.branch for w in branch_worktrees(worktrees) if w.branch}
+    for target in sorted(names | branches):
+        print(target)
 
 
 def cmd_branches(args: argparse.Namespace) -> None:

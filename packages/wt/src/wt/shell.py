@@ -8,6 +8,12 @@ _wt_names() {
   _wanted worktrees expl 'worktree' compadd -a names
 }
 
+_wt_targets() {
+  local -a targets
+  targets=(${(f)"$(command wt __targets 2>/dev/null)"})
+  _wanted worktrees expl 'worktree or branch' compadd -a targets
+}
+
 _wt_branches() {
   local -a branches
   branches=(${(f)"$(command wt __branches 2>/dev/null)"})
@@ -61,7 +67,7 @@ _wt() {
           fi
           ;;
         dir|cd)
-          _arguments $help_opts '::worktree:_wt_names'
+          _arguments $help_opts '::worktree or branch:_wt_targets'
           ;;
         remove)
           _arguments $help_opts \
@@ -132,7 +138,7 @@ _wt() {
       if [[ "$cur" == -* ]]; then
         COMPREPLY=($(compgen -W "-h --help" -- "$cur"))
       else
-        _wt_lines __names "$cur"
+        _wt_lines __targets "$cur"
       fi
       ;;
     remove)
@@ -175,7 +181,8 @@ complete -c wt -n '__fish_seen_subcommand_from add' -l base -x \
 complete -c wt -n '__fish_seen_subcommand_from add; and not __fish_contains_opt -s b' \
     -a '(command wt __branches 2>/dev/null)'
 
-complete -c wt -n '__fish_seen_subcommand_from dir cd remove' -a '(command wt __names 2>/dev/null)'
+complete -c wt -n '__fish_seen_subcommand_from dir cd' -a '(command wt __targets 2>/dev/null)'
+complete -c wt -n '__fish_seen_subcommand_from remove' -a '(command wt __names 2>/dev/null)'
 complete -c wt -n '__fish_seen_subcommand_from remove' -s f -l force \
     -d 'Remove even with local changes'
 complete -c wt -n '__fish_seen_subcommand_from remove' -s D -l delete-branch \
