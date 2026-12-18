@@ -54,9 +54,16 @@ function formatRequestStats(seconds?: number, cost?: number): string {
   return parts.length ? ` ${chalk.dim(`(${parts.join(", ")})`)}` : "";
 }
 
+function formatMessageText(message: string): string {
+  return message
+    .split("\n")
+    .map((line) => (line ? `  ${chalk.bold.green(line)}` : ""))
+    .join("\n");
+}
+
 export function formatMessage(message: string, seconds?: number, cost?: number): string {
   const suffix = formatRequestStats(seconds, cost);
-  return `${chalk.bold.cyan("Proposed commit message")}${suffix}\n  ${chalk.bold.green(message)}\n`;
+  return `${chalk.bold.cyan("Proposed commit message")}${suffix}\n${formatMessageText(message)}\n`;
 }
 
 export function formatModel(model: string): string {
@@ -77,7 +84,7 @@ export function formatBenchmarkResult(
   seconds: number,
   cost?: number,
 ): string {
-  return `${chalk.bold.cyan("Model")} ${formatModel(model)}${formatRequestStats(seconds, cost)}\n  ${chalk.bold.green(message)}\n`;
+  return `${chalk.bold.cyan("Model")} ${formatModel(model)}${formatRequestStats(seconds, cost)}\n${formatMessageText(message)}\n`;
 }
 
 export function formatReviewPrompt(): string {

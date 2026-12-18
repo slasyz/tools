@@ -1,5 +1,5 @@
 import { CommandError } from "./process.ts";
-import { firstSubject } from "./prompt.ts";
+import { normalizeMessage } from "./prompt.ts";
 
 interface Usage {
   cost?: { total?: number };
@@ -16,8 +16,8 @@ interface Event {
   result?: { usage?: Usage };
 }
 
-export function parseGeneration(stdout: string): { subject: string; cost?: number } {
-  let subject = "";
+export function parseGeneration(stdout: string): { message: string; cost?: number } {
+  let message = "";
   let cost = 0;
   let hasCost = false;
   let missingCost = false;
@@ -32,18 +32,18 @@ export function parseGeneration(stdout: string): { subject: string; cost?: numbe
     }
     let usage: Usage | undefined;
     if (event.type === "message_end" && event.message?.role === "assistant") {
-      const message = event.message;
-      if (message.stopReason === "error" || message.stopReason === "aborted") {
-        subject = "";
+      const assistant = event.message;
+      if (assistant.stopReason === "error" || assistant.stopReason === "aborted") {
+        message = "";
       } else {
-        subject = firstSubject(
-          message.content
+        message = normalizeMessage(
+          assistant.content
             .filter((block) => block.type === "text")
             .map((block) => block.text)
             .join(""),
         );
       }
-      usage = message.usage;
+      usage = assistant.usage;
     } else if (event.type === "compaction_end" && event.result) {
       usage = event.result.usage;
     } else {
@@ -57,6 +57,6 @@ export function parseGeneration(stdout: string): { subject: string; cost?: numbe
       missingCost = true;
     }
   }
-  if (!subject) throw new CommandError("pi returned an empty commit message.");
-  return { subject, cost: hasCost && !missingCost ? cost : undefined };
+  if (!message) throw new CommandError("pi returned an empty commit message.");
+  return { message, cost: hasCost && !missingCost ? cost : undefined };
 }

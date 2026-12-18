@@ -29,12 +29,14 @@ new file mode 100644
 
 test("prompt includes instructions, recent subjects, and the selected diff", () => {
   const prompt = makePrompt("Previous subject\n", "diff --git a/a b/a\n@@ -1 +1 @@\n-old\n+new\n");
-  assert.match(prompt, /under 100 characters/);
+  assert.match(prompt, /under 72 characters/);
+  assert.match(prompt, /Add a blank line, then a body of one or two short sentences/);
+  assert.match(prompt, /No bullets, headings, or trailers such as Co-authored-by/);
   assert.match(prompt, /style context\):\nPrevious subject\n/);
   assert.match(prompt, /Selected Git diff:\na\/a b\/a\n-old\n\+new\n$/);
 });
 
-test("only the first nonempty subject is used, including editor output", () => {
+test("picker labels use only the first nonempty line", () => {
   assert.equal(firstSubject("\n \r\n Add feedback support \r\nExtra line"), "Add feedback support");
   assert.equal(firstSubject("\n \t\r\n"), "");
 });

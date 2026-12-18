@@ -134,22 +134,30 @@ test("staged changes take priority and feedback continues the same conversation"
   writeFileSync(join(repo, "unstaged.txt"), "new unstaged\n");
   writeFileSync(join(repo, "untracked.txt"), "never add\n");
   const feedback = "-Focus on the staged change, not @another-file";
+  const finalMessage =
+    "Update staged file\n\nAdd the new staged content.\nLeave unrelated file changes alone.\n\nKeep the untracked file out of the commit.";
   const result = invoke(
     [
       { type: "feedback", text: feedback },
       { type: "feedback", text: "Shorter" },
       { type: "accept" },
     ],
-    ["First subject", "Second subject", "Final subject"],
+    ["First subject", "Second subject", finalMessage],
   );
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(git("log", "-1", "--format=%s"), "Final subject");
+  assert.equal(git("log", "-1", "--format=%B"), finalMessage);
   assert.equal(git("show", "--format=", "--name-only", "HEAD"), "staged.txt");
   assert.match(git("status", "--porcelain"), / M unstaged.txt/);
   assert.match(git("status", "--porcelain"), /\?\? untracked.txt/);
   const calls = requests();
   assert.equal(calls.length, 3);
-  const headings = stripVTControlCharacters(result.stdout).match(/^Proposed commit message.*$/gm)!;
+  const plainOutput = stripVTControlCharacters(result.stdout);
+  assert.ok(
+    plainOutput.includes(
+      "\n  Update staged file\n\n  Add the new staged content.\n  Leave unrelated file changes alone.\n\n  Keep the untracked file out of the commit.\n",
+    ),
+  );
+  const headings = plainOutput.match(/^Proposed commit message.*$/gm)!;
   assert.equal(headings.length, 3);
   assert.match(headings[0], /^Proposed commit message \(\d+\.\d{2}s\)$/);
   const generationHeadings = stripVTControlCharacters(result.stdout).match(
@@ -289,16 +297,17 @@ test("supports an initial commit without existing history", (t) => {
   assert.equal(git("log", "-1", "--format=%s"), "Create project");
 });
 
-test("Ctrl-G action uses VISUAL with quoted arguments, then reviews the edited subject", (t) => {
+test("Ctrl-G action uses VISUAL with quoted arguments, then reviews the full edited message", (t) => {
   const { repo, git, invoke, editorLog } = setup(t);
   writeFileSync(join(repo, "staged.txt"), "update\n");
   const result = invoke([{ type: "edit" }, { type: "accept" }], ["Original subject"], {
-    TEST_EDITOR_MESSAGE: "\nEdited subject\nIgnored second line\n",
+    TEST_EDITOR_MESSAGE: "\r\nEdited subject\r\n\r\nExplain the edit.\r\n",
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(git("log", "-1", "--format=%s"), "Edited subject");
-  assert.match(result.stdout, /Edited subject/);
-  const headings = stripVTControlCharacters(result.stdout).match(/^Proposed commit message.*$/gm)!;
+  assert.equal(git("log", "-1", "--format=%B"), "Edited subject\n\nExplain the edit.");
+  const plainOutput = stripVTControlCharacters(result.stdout);
+  assert.match(plainOutput, /\n  Edited subject\n\n  Explain the edit\.\n/);
+  const headings = plainOutput.match(/^Proposed commit message.*$/gm)!;
   assert.equal(headings.length, 2);
   assert.match(headings[0], /\(\d+\.\d{2}s\)$/);
   assert.equal(headings[1], "Proposed commit message");
@@ -321,17 +330,19 @@ test("empty or failed editor keeps the proposed subject", (t) => {
   }
 });
 
-test("feedback after editing includes the current edited subject", (t) => {
+test("feedback after editing includes the full edited message", (t) => {
   const { repo, git, invoke, requests } = setup(t);
   writeFileSync(join(repo, "staged.txt"), "update\n");
   const result = invoke(
     [{ type: "edit" }, { type: "feedback", text: "Make it shorter" }, { type: "accept" }],
     ["Original subject", "Refined subject"],
-    { TEST_EDITOR_MESSAGE: "Locally edited subject\n" },
+    { TEST_EDITOR_MESSAGE: "Locally edited subject\n\nExplain the local change.\n" },
   );
   assert.equal(result.status, 0, result.stderr);
-  assert.match(requests()[1].request, /Locally edited subject/);
-  assert.match(requests()[1].request, /Make it shorter/);
+  assert.equal(
+    requests()[1].request,
+    "Current commit message after editing:\nLocally edited subject\n\nExplain the local change.\n\nMake it shorter",
+  );
   assert.equal(git("log", "-1", "--format=%s"), "Refined subject");
 });
 
@@ -425,7 +436,7 @@ test("-b benchmarks the selected models in parallel without a terminal or commit
     `${git("diff", "--color=never", "--unified=1", "--cached")}\n`,
   );
   const outputs = Object.fromEntries(
-    BENCHMARK_MODELS.map((model) => [model, `Subject for ${model}`]),
+    BENCHMARK_MODELS.map((model) => [model, `Subject for ${model}\n\nDescribe the change.`]),
   );
   const result = invoke(
     [],
@@ -469,21 +480,22 @@ test("-b benchmarks the selected models in parallel without a terminal or commit
       `\n${stripVTControlCharacters(expectedContext)}\n\n${stripVTControlCharacters(expectedStart)}\n\nModel `,
     ),
   );
-  const lines = plainOutput
+  const blocks = plainOutput
     .slice(plainOutput.indexOf("\nModel ") + 1)
     .trim()
-    .split(/\n\n/);
-  assert.equal(lines.length, BENCHMARK_MODELS.length);
-  for (const block of lines) {
-    const match = block.match(/^Model (\S+):minimal \(\d+\.\d{2}s\)\n  (.+)$/)!;
+    .split(/\n\n(?=Model )/);
+  assert.equal(blocks.length, BENCHMARK_MODELS.length);
+  for (const block of blocks) {
+    const match = block.match(/^Model (\S+):minimal \(\d+\.\d{2}s\)\n([\s\S]+)$/)!;
     assert.ok(match, block);
-    assert.equal(match[2], outputs[match[1]]);
+    const [subject, , body] = outputs[match[1]].split("\n");
+    assert.equal(match[2], `  ${subject}\n\n  ${body}`);
   }
   assert.equal(git("log", "-1", "--format=%s"), "Initial test commit");
   assert.equal(git("status", "--porcelain"), before);
 });
 
-test("-b lets other models finish when one fails or returns an empty subject", (t) => {
+test("-b lets other models finish when one fails or returns an empty message", (t) => {
   const failedModel = BENCHMARK_MODELS[1];
   for (const env of [
     { TEST_PI_FAIL_MODEL: failedModel },
@@ -573,8 +585,11 @@ test("-b waits for every result, then reviews and commits the selected message",
     if (staged) git("add", "staged.txt");
     writeFileSync(join(repo, "unstaged.txt"), "other update\n");
     writeFileSync(join(repo, "untracked.txt"), "leave alone\n");
-    const outputs = Object.fromEntries(
+    const subjects = Object.fromEntries(
       BENCHMARK_MODELS.map((model) => [model, `Subject for ${model}`]),
+    );
+    const outputs = Object.fromEntries(
+      BENCHMARK_MODELS.map((model) => [model, `${subjects[model]}\n\nExplain the selected change.`]),
     );
     const selectedModel = BENCHMARK_MODELS[2];
     const result = invoke(
@@ -584,13 +599,13 @@ test("-b waits for every result, then reviews and commits the selected message",
         TEST_PI_MODEL_OUTPUTS: JSON.stringify(outputs),
         TEST_PI_WAIT_FOR_CALLS: String(BENCHMARK_MODELS.length),
         TEST_PI_COSTS: "[0.123456]",
-        TEST_FZF_INPUT: `${BENCHMARK_MODELS.map((model) => `${outputs[model]}  (${model})`).join("\n")}\n`,
-        TEST_FZF_OUTPUT: `${outputs[selectedModel]}  (${selectedModel})\n`,
+        TEST_FZF_INPUT: `${BENCHMARK_MODELS.map((model) => `${subjects[model]}  (${model})`).join("\n")}\n`,
+        TEST_FZF_OUTPUT: `${subjects[selectedModel]}  (${selectedModel})\n`,
       },
       ["-b"],
     );
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(git("log", "-1", "--format=%s"), outputs[selectedModel]);
+    assert.equal(git("log", "-1", "--format=%B"), outputs[selectedModel]);
     assert.equal(
       git("show", "--format=", "--name-only", "HEAD"),
       staged ? "staged.txt" : "staged.txt\nunstaged.txt",
@@ -601,7 +616,9 @@ test("-b waits for every result, then reviews and commits the selected message",
     );
     const plain = stripVTControlCharacters(result.stdout);
     assert.ok(plain.lastIndexOf("\nModel ") < plain.indexOf("Choose a message"));
-    assert.match(plain, /Proposed commit message \(\d+\.\d{2}s, \$0\.1235\)/);
+    const review = plain.slice(plain.indexOf("Proposed commit message"));
+    assert.match(review, /^Proposed commit message \(\d+\.\d{2}s, \$0\.1235\)/);
+    assert.ok(review.includes(`\n  ${subjects[selectedModel]}\n\n  Explain the selected change.\n`));
     assert.equal(requests().length, BENCHMARK_MODELS.length);
     for (const call of requests()) assert.equal(existsSync(dirname(call.session)), false);
   }
@@ -632,7 +649,7 @@ test("-b editing and feedback use the chosen model's existing session", (t) => {
     { role: "user", text: initial.request },
     { role: "assistant", text: "Same subject" },
   ]);
-  assert.equal(feedback.request, "Current commit subject after editing:\nEdited subject\n\nShorter");
+  assert.equal(feedback.request, "Current commit message after editing:\nEdited subject\n\nShorter");
   const headings = stripVTControlCharacters(result.stdout).match(/^Proposed commit message.*$/gm)!;
   assert.equal(headings[1], "Proposed commit message");
   for (const call of calls) assert.equal(existsSync(dirname(call.session)), false);

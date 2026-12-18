@@ -31,8 +31,13 @@ export const BENCHMARK_MODELS = [
   "opencode/gemini-3.8-flash",
 ] as const satisfies readonly (typeof MODELS)[number][];
 
-export const INSTRUCTIONS =
-  "Generate a Git commit message from the supplied diff. Output only the commit message, without surrounding quotes, Markdown fences, commentary, or surrounding whitespace. Start with a short, tidy subject line: use imperative mood, describe the actual change, keep it under 100 characters, start with a capital letter, and do not end with a period. When useful, add a blank line followed by a concise body explaining the changes or their purpose; bullet points are allowed in the body. A subject alone is fine for simple changes. Use the recent commit subjects only as style context; do not copy them unless they accurately describe this diff. If there are several unrelated changes in this commit, describe them all.";
+export const INSTRUCTIONS = [
+  "Generate a Git commit message from the supplied diff. Output only the message in plain text.",
+  "Start with a capitalized imperative subject under 72 characters and no final period.",
+  "Add a blank line, then a body of one or two short sentences. Summarize the main changes and why they matter if clear from the diff. Skip implementation details and do not repeat the subject.",
+  "Wrap the body at about 72 characters. No bullets, headings, or trailers such as Co-authored-by.",
+  "Use recent commit subjects only for style.",
+].join(" ");
 
 // Match the reference script: keep filenames and code, without hunk positions or hashes.
 export function compactDiff(diff: string): string {

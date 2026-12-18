@@ -2,7 +2,7 @@
   "name": "git-commit",
   "version": "1.0.0",
   "private": true,
-  "description": "Generate, refine, and review Git commit subjects with Pi",
+  "description": "Generate, refine, and review Git commit messages with Pi",
   "license": "MIT",
   "bin": {
     "git-commit": "./dist/cli.js"

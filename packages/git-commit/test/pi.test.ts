@@ -14,8 +14,8 @@ function message(total?: unknown, text = "Add cost reporting") {
 
 const stream = (...events: unknown[]) => events.map((event) => JSON.stringify(event)).join("\r\n");
 
-test("completed assistant messages supply the subject and cost without counting duplicate events", () => {
-  const assistant = message(0.012345, "Add cost reporting\nMore text");
+test("completed assistant messages supply the full message and cost without counting duplicate events", () => {
+  const assistant = message(0.012345, "\r\nAdd cost reporting\r\n\r\nExplain the change.\r\n");
   assert.deepEqual(
     parseGeneration(stream(
       { type: "session" },
@@ -25,7 +25,7 @@ test("completed assistant messages supply the subject and cost without counting 
       { type: "turn_end", message: assistant },
       { type: "agent_end", messages: [assistant] },
     )),
-    { subject: "Add cost reporting", cost: 0.012345 },
+    { message: "Add cost reporting\n\nExplain the change.", cost: 0.012345 },
   );
 });
 
@@ -43,7 +43,7 @@ test("request costs include retries and compaction, not just the final response"
       { type: "compaction_end", result: { usage: { cost: { total: 0.02 } } } },
       { type: "message_end", message: message(0.03) },
     )),
-    { subject: "Add cost reporting", cost: 0.06 },
+    { message: "Add cost reporting", cost: 0.06 },
   );
   assert.equal(parseGeneration(stream(
     { type: "message_end", message: message() },
@@ -53,7 +53,7 @@ test("request costs include retries and compaction, not just the final response"
 
 test("JSON framing preserves Unicode separators inside text", () => {
   const subject = "Add\u2028cost\u2029reporting";
-  assert.equal(parseGeneration(stream({ type: "message_end", message: message(0, subject) })).subject, subject);
+  assert.equal(parseGeneration(stream({ type: "message_end", message: message(0, subject) })).message, subject);
 });
 
 test("invalid JSON, empty responses, and failed final responses are rejected", () => {

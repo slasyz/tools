@@ -20,6 +20,7 @@ import {
   INSTRUCTIONS,
   makePrompt,
   MODELS,
+  normalizeMessage,
   THINKING_LEVEL,
 } from "./prompt.ts";
 
@@ -28,13 +29,13 @@ interface Options {
   ask?: (signal?: AbortSignal) => Promise<Action>;
 }
 
-async function generateSubject(
+async function generateMessage(
   model: string,
   requestFile: string,
   sessionFile: string,
   tempDir: string,
   signal?: AbortSignal,
-): Promise<{ subject: string; cost?: number }> {
+): Promise<{ message: string; cost?: number }> {
   const result = await run(
     "pi",
     [
@@ -151,7 +152,7 @@ export async function main(
     const requestFile = join(tempDir, "request.txt");
     let sessionFile = join(tempDir, "session.jsonl");
     let message = "";
-    let generatedSubject = "";
+    let generatedMessage = "";
     let stats: { seconds: number; cost?: number } | undefined;
     if (benchmark) {
       await writeFile(requestFile, prompt, { mode: 0o600 });
@@ -162,7 +163,7 @@ export async function main(
           const started = performance.now();
           const benchmarkSession = join(tempDir!, `session-${index}.jsonl`);
           try {
-            const { subject, cost } = await generateSubject(
+            const { message, cost } = await generateMessage(
               benchmarkModel,
               requestFile,
               benchmarkSession,
@@ -170,8 +171,8 @@ export async function main(
               signal,
             );
             const seconds = (performance.now() - started) / 1000;
-            console.log(formatBenchmarkResult(benchmarkModel, subject, seconds, cost));
-            return { model: benchmarkModel, sessionFile: benchmarkSession, subject, seconds, cost };
+            console.log(formatBenchmarkResult(benchmarkModel, message, seconds, cost));
+            return { model: benchmarkModel, sessionFile: benchmarkSession, message, seconds, cost };
           } catch (error) {
             const seconds = (performance.now() - started) / 1000;
             console.error(
@@ -186,7 +187,7 @@ export async function main(
       if (!interactive || candidates.length === 0) {
         return candidates.length !== results.length ? 1 : 0;
       }
-      const choices = candidates.map((candidate) => `${candidate.subject}  (${candidate.model})`);
+      const choices = candidates.map(({ message, model }) => `${firstSubject(message)}  (${model})`);
       console.log(chalk.bold.cyan("Choose a message to review and commit."));
       const selection = await run(
         "fzf",
@@ -206,8 +207,8 @@ export async function main(
       }
       model = selected.model;
       sessionFile = selected.sessionFile;
-      message = selected.subject;
-      generatedSubject = message;
+      message = selected.message;
+      generatedMessage = message;
       stats = { seconds: selected.seconds, cost: selected.cost };
     }
     const messageFile = join(tempDir, "message.txt");
@@ -218,9 +219,9 @@ export async function main(
       console.log(`\n${formatGenerationStart(model, showInputStats ? inputStats : undefined)}\n`);
       const started = performance.now();
       // Reopen only this temporary session so feedback follows prior user/assistant turns.
-      const result = await generateSubject(model, requestFile, sessionFile, tempDir!, signal);
-      message = result.subject;
-      generatedSubject = message;
+      const result = await generateMessage(model, requestFile, sessionFile, tempDir!, signal);
+      message = result.message;
+      generatedMessage = message;
       return { seconds: (performance.now() - started) / 1000, cost: result.cost };
     }
 
@@ -236,9 +237,9 @@ export async function main(
       }
       if (action.type === "feedback") {
         const feedback =
-          message === generatedSubject
+          message === generatedMessage
             ? action.text
-            : `Current commit subject after editing:\n${message}\n\n${action.text}`;
+            : `Current commit message after editing:\n${message}\n\n${action.text}`;
         stats = await generate(feedback);
         continue;
       }
@@ -254,7 +255,7 @@ export async function main(
         console.error("git-commit: editor failed; keeping the proposed message.");
         continue;
       }
-      const editedMessage = firstSubject(await readFile(messageFile, "utf8"));
+      const editedMessage = normalizeMessage(await readFile(messageFile, "utf8"));
       if (!editedMessage)
         console.error(
           "git-commit: editor produced an empty message; keeping the proposed message.",
