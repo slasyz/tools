@@ -4,7 +4,14 @@ import type { Readable, Writable } from "node:stream";
 import { formatReviewPrompt } from "./output.ts";
 import { CommandError } from "./process.ts";
 
-export type Action = { type: "accept" } | { type: "feedback"; text: string } | { type: "edit" };
+export type Action =
+  | { type: "accept" }
+  | { type: "accept-subject" }
+  | { type: "feedback"; text: string }
+  | { type: "edit" };
+
+// CSI u for Enter (13) with the Super modifier (1 + 8).
+const CMD_ENTER = "\x1b[13;9u";
 
 type Input = Readable & { isTTY?: boolean; isRaw?: boolean; setRawMode?: (raw: boolean) => void };
 type Output = Writable & { isTTY?: boolean };
@@ -38,8 +45,14 @@ export function askForAction(
       else reject(new CommandError("stopped.", 130));
     }
 
-    function onKeypress(_text: string, key: { ctrl?: boolean; name?: string }) {
-      if (key.ctrl && key.name === "g") {
+    function onKeypress(
+      _text: string | undefined,
+      key: { ctrl?: boolean; name?: string; sequence?: string },
+    ) {
+      if (key.sequence === CMD_ENTER || (key.ctrl && key.name === "s")) {
+        output.write("\n");
+        finish({ type: "accept-subject" });
+      } else if (key.ctrl && key.name === "g") {
         output.write("\n");
         finish({ type: "edit" });
       }

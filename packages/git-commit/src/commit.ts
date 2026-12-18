@@ -230,9 +230,10 @@ export async function main(
       console.log(formatMessage(message, stats?.seconds, stats?.cost));
       stats = undefined;
       const action = await ask(signal);
-      if (action.type === "accept") {
+      if (action.type === "accept" || action.type === "accept-subject") {
+        const acceptedMessage = action.type === "accept-subject" ? firstSubject(message) : message;
         return (
-          await run("git", ["commit", ...commitArgs, "-m", message], { signal, inherit: true })
+          await run("git", ["commit", ...commitArgs, "-m", acceptedMessage], { signal, inherit: true })
         ).code;
       }
       if (action.type === "feedback") {

@@ -29,6 +29,23 @@ test("Enter accepts and restores terminal mode", async () => {
   assert.equal(input.listenerCount("keypress"), 0);
 });
 
+test("Cmd-Enter (CSI u) accepts only the subject", async () => {
+  const { input, output } = terminal();
+  const answer = askForAction(undefined, input, output);
+  input.write("\x1b[13;");
+  input.write("9u");
+  assert.deepEqual(await answer, { type: "accept-subject" });
+  assert.equal(input.isRaw, false);
+});
+
+test("Ctrl-S accepts only the subject without submitting typed feedback", async () => {
+  const { input, output } = terminal();
+  const answer = askForAction(undefined, input, output);
+  input.write("unfinished feedback\x13");
+  assert.deepEqual(await answer, { type: "accept-subject" });
+  assert.equal(input.isRaw, false);
+});
+
 test("typed feedback supports editing and Unicode", async () => {
   const { input, output } = terminal();
   const answer = askForAction(undefined, input, output);

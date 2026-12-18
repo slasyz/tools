@@ -106,6 +106,6 @@ test("benchmark results show the thinking level and elapsed time on the model he
 test("review shortcuts remain readable without colors", () => {
   assert.equal(
     stripVTControlCharacters(formatReviewPrompt()),
-    "Enter: accept · Type feedback + Enter: regenerate\nCtrl-G: edit · Ctrl-C: stop\n> ",
+    "Enter: accept full message · Cmd-Enter / Ctrl-S: subject only\nType feedback + Enter: regenerate · Ctrl-G: edit · Ctrl-C: stop\n> ",
   );
 });

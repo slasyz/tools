@@ -200,6 +200,20 @@ test("without staged changes, commits all tracked changes but not untracked file
   assert.equal(git("status", "--porcelain"), "?? untracked.txt");
 });
 
+test("accepting only the subject commits the first line of the current message", (t) => {
+  for (const edit of [false, true]) {
+    const { repo, git, invoke } = setup(t);
+    writeFileSync(join(repo, "staged.txt"), "update\n");
+    const actions: Action[] = edit ? [{ type: "edit" }] : [];
+    actions.push({ type: "accept-subject" });
+    const result = invoke(actions, ["Generated subject\n\nGenerated body."], {
+      TEST_EDITOR_MESSAGE: "Edited subject\n\nEdited body.\n",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(git("log", "-1", "--format=%B"), edit ? "Edited subject" : "Generated subject");
+  }
+});
+
 test("generation and feedback show separate request costs while edits do not repeat them", (t) => {
   const { repo, invoke, git } = setup(t);
   writeFileSync(join(repo, "staged.txt"), "update\n");

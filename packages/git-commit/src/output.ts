@@ -89,8 +89,8 @@ export function formatBenchmarkResult(
 
 export function formatReviewPrompt(): string {
   return [
-    `${chalk.bold("Enter")}: accept · ${chalk.bold("Type feedback + Enter")}: regenerate`,
-    `${chalk.bold("Ctrl-G")}: edit · ${chalk.bold("Ctrl-C")}: stop`,
+    `${chalk.bold("Enter")}: accept full message · ${chalk.bold("Cmd-Enter / Ctrl-S")}: subject only`,
+    `${chalk.bold("Type feedback + Enter")}: regenerate · ${chalk.bold("Ctrl-G")}: edit · ${chalk.bold("Ctrl-C")}: stop`,
     chalk.cyan("> "),
   ].join("\n");
 }
